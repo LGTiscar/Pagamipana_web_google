@@ -35,7 +35,7 @@ export const Turnstile: React.FC<{ onToken: (t: string) => void; onError?: () =>
     let solved = false;
     let widgetId: string | undefined;
 
-    // Si en 10s no se ha resuelto, asumimos que el entorno lo bloquea.
+    // Si en 10s no se ha resuelto ni pedido interacción, asumimos que el entorno lo bloquea.
     const timer = window.setTimeout(() => { if (!solved && !cancelled) onError?.(); }, 10000);
 
     loadScript()
@@ -48,6 +48,9 @@ export const Turnstile: React.FC<{ onToken: (t: string) => void; onError?: () =>
           retry: 'auto',
           'retry-interval': 3000,
           callback: (token: string) => { solved = true; window.clearTimeout(timer); onToken(token); },
+          // El desafío pide un clic: el widget funciona, solo espera a la persona.
+          // Sin esto, el temporizador de 10 s lo daba por bloqueado y mostraba un error falso.
+          'before-interactive-callback': () => window.clearTimeout(timer),
           'expired-callback': () => onToken(''),
           'error-callback': (code: string) => { console.warn('[Turnstile] error', code); onError?.(); return true; },
         });

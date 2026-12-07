@@ -16,6 +16,8 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
   const [captchaError, setCaptchaError] = useState(false);
   const [captchaKey, setCaptchaKey] = useState(0);
   const captchaMissing = captchaEnabled && !captchaToken;
+  // Al cambiar de vista el widget se vuelve a montar: no arrastramos el aviso anterior.
+  const goMode = (m: 'choices' | 'email' | 'sent') => { setCaptchaError(false); setError(null); setMode(m); };
   const retryCaptcha = () => { setCaptchaError(false); setCaptchaToken(''); setCaptchaKey(k => k + 1); };
 
   const captchaBlock = captchaEnabled ? (
@@ -26,7 +28,7 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
         onError={() => setCaptchaError(true)}
       />
       {captchaError && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center -mt-1 mb-3 leading-relaxed">
+        <p role="alert" className="text-xs text-zinc-600 dark:text-zinc-400 text-center -mt-1 mb-3 leading-relaxed">
           No se pudo cargar la verificación (¿un bloqueador o extensión?). Puedes entrar con <b>Google</b>,
           desactivar el bloqueador para este sitio, o{' '}
           <button onClick={retryCaptcha} className="text-blue-600 dark:text-blue-400 font-semibold underline">reintentar</button>.
@@ -54,7 +56,7 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
     const { error } = await auth.signInEmail(email.trim(), captchaToken || undefined);
     setBusy(false);
     if (error) setError(error.message);
-    else setMode('sent');
+    else goMode('sent');
   };
 
   // Reparto rápido: creamos una sesión anónima (sin registro) para que el OCR vaya
@@ -66,13 +68,20 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
     onQuickSplit();
   };
 
+  const tryGuest = async () => {
+    setError(null);
+    const { error } = await auth.continueAsGuest(captchaToken || undefined);
+    if (error) setError('No se pudo entrar sin cuenta. Inténtalo de nuevo.');
+  };
+
   return (
     <div className="h-[100dvh] w-full flex justify-center bg-zinc-100 dark:bg-black">
-      <div className="relative w-full max-w-md h-full flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950 shadow-sm px-7">
+      {/* Desplazable: en pantallas bajas (horizontal, teclado abierto) nada queda fuera de alcance. */}
+      <main className="relative w-full max-w-md h-full overflow-y-auto flex flex-col items-center bg-zinc-50 dark:bg-zinc-950 shadow-sm px-7">
         <ThemeToggle className="absolute top-5 right-5" />
-        <div className="w-full max-w-[320px] flex flex-col items-center text-center">
+        <div className="w-full max-w-[320px] flex flex-col items-center text-center my-auto py-16">
           {/* Marca */}
-          <div className="w-16 h-16 rounded-2xl bg-blue-600 flex items-center justify-center text-3xl shadow-lg shadow-blue-600/40">🧾</div>
+          <div aria-hidden="true" className="w-16 h-16 rounded-2xl bg-blue-600 flex items-center justify-center text-3xl shadow-lg shadow-blue-600/40">🧾</div>
           <h1 className="text-2xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 mt-4">PagaMiPana</h1>
           <p className="text-zinc-500 dark:text-zinc-400 leading-relaxed mt-2">Cuentas compartidas entre panas.</p>
 
@@ -80,19 +89,22 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
           <div className="w-full mt-9">
             {mode === 'sent' ? (
               <div className="flex flex-col items-center text-center py-2">
-                <CheckCircle2 className="text-blue-600 mb-3" size={40} />
+                <CheckCircle2 className="text-blue-600 mb-3" size={40} aria-hidden="true" />
                 <p className="font-semibold text-zinc-900 dark:text-zinc-50">Revisa tu correo</p>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Te enviamos un enlace a <b>{email}</b> para entrar.</p>
               </div>
             ) : mode === 'email' ? (
               <>
-                <button onClick={() => setMode('choices')} className="flex items-center gap-1 text-sm text-zinc-500 dark:text-zinc-400 font-semibold mb-3">
+                <button onClick={() => goMode('choices')} className="flex items-center gap-1 text-sm text-zinc-600 dark:text-zinc-400 font-semibold py-3 -my-3 mb-0 pr-3">
                   <ChevronLeft size={16} /> Volver
                 </button>
-                <div className="flex items-center gap-2 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-3 bg-white dark:bg-zinc-900 mb-3 focus-within:ring-2 focus-within:ring-blue-500">
-                  <Mail size={18} className="text-zinc-400 dark:text-zinc-500" />
+                <div className="flex items-center gap-2 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-3 bg-white dark:bg-zinc-900 mt-3 mb-3 focus-within:ring-2 focus-within:ring-blue-500">
+                  <Mail size={18} className="text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
                   <input
                     type="email"
+                    name="email"
+                    autoComplete="email"
+                    aria-label="Correo electrónico"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && sendEmail()}
@@ -116,7 +128,7 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
                   onClick={google}
                   className="w-full flex items-center justify-center gap-3 bg-blue-600 text-white rounded-2xl py-3.5 font-bold hover:bg-blue-700 active:scale-[0.98] transition-all mb-3"
                 >
-                  <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center text-[13px] font-bold text-[#4285F4]">G</span>
+                  <span aria-hidden="true" className="w-5 h-5 rounded-full bg-white flex items-center justify-center text-[13px] font-bold text-[#4285F4]">G</span>
                   Continuar con Google
                 </button>
                 {appleEnabled && (
@@ -128,37 +140,37 @@ export const LoginScreen: React.FC<{ auth: UseAuth; onQuickSplit: () => void }> 
                   </button>
                 )}
                 <button
-                  onClick={() => setMode('email')}
+                  onClick={() => goMode('email')}
                   className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-100 rounded-2xl py-3.5 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-800 active:scale-[0.98] transition-all mb-3"
                 >
                   <Mail size={18} /> Continuar con email
                 </button>
                 {captchaBlock}
                 <button
-                  onClick={() => auth.continueAsGuest(captchaToken || undefined)}
+                  onClick={tryGuest}
                   disabled={captchaMissing}
-                  className="w-full text-blue-600 dark:text-blue-400 font-bold py-2 disabled:opacity-50"
+                  className="w-full text-blue-600 dark:text-blue-400 font-bold py-3 disabled:opacity-50"
                 >
                   Probar sin cuenta →
                 </button>
-                <p className="text-xs text-zinc-400 dark:text-zinc-500 text-center mt-3 leading-relaxed">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center mt-2 leading-relaxed">
                   Podrás vincular tu cuenta cuando quieras, sin perder tus proyectos.
                 </p>
 
                 <div className="flex items-center gap-3 my-4">
                   <div className="flex-1 h-px bg-zinc-200 dark:bg-zinc-800" />
-                  <span className="text-[11px] text-zinc-400 dark:text-zinc-500 font-semibold">o solo un ticket</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-semibold">o solo un ticket</span>
                   <div className="flex-1 h-px bg-zinc-200 dark:bg-zinc-800" />
                 </div>
-                <button onClick={startQuick} disabled={captchaMissing} className="w-full flex items-center justify-center gap-2 text-sm font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white py-2 disabled:opacity-50">
-                  🧾 Reparto rápido, sin cuenta
+                <button onClick={startQuick} disabled={captchaMissing} className="w-full flex items-center justify-center gap-2 text-sm font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white py-3 disabled:opacity-50">
+                  <span aria-hidden="true">🧾</span> Reparto rápido, sin cuenta
                 </button>
               </>
             )}
-            {error && <p className="text-sm text-red-500 dark:text-red-400 mt-3 text-center">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-3 text-center">{error}</p>}
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

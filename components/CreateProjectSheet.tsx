@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { X } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { Sheet, SheetClose } from './Sheet';
 import { PROJECT_TYPES, ProjectType, Project } from '../types';
 import { createProject } from '../services/projects';
 import { getCurrencies } from '../services/currencies';
@@ -19,6 +19,10 @@ export const CreateProjectSheet: React.FC<Props> = ({ onClose, onCreated, defaul
   const [currency, setCurrency] = useState('EUR');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Con datos escritos, tocar el fondo o Escape no cierran la hoja (solo la X).
+  const snapshot = JSON.stringify({ yourName, name, type, currency });
+  const initialSnapshot = useRef(snapshot);
+  const dirty = snapshot !== initialSnapshot.current;
 
   const submit = async () => {
     if (!name.trim() || !yourName.trim()) return;
@@ -41,21 +45,21 @@ export const CreateProjectSheet: React.FC<Props> = ({ onClose, onCreated, defaul
   const labelCls = 'text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">Nuevo proyecto</h2>
-          <button onClick={onClose} className="text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-white"><X size={20} /></button>
-        </div>
+    // Alto máximo + cuerpo desplazable: en pantallas bajas (o con teclado) nada se sale de la vista.
+    <Sheet onClose={onClose} dismissible={!dirty && !saving} className="max-h-[92dvh] flex flex-col">
+      <div className="flex items-center justify-between px-6 pt-6 pb-3">
+        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">Nuevo proyecto</h2>
+        <SheetClose onClick={onClose} />
+      </div>
 
-        <label className={labelCls}>Tu nombre</label>
-        <input value={yourName} onChange={e => setYourName(e.target.value)} placeholder="¿Cómo te llamas?" className={inputCls} />
+      <div className="px-6 pb-2 overflow-y-auto no-scrollbar">
+        <label htmlFor="cp-your-name" className={labelCls}>Tu nombre</label>
+        <input id="cp-your-name" name="name" autoComplete="name" value={yourName} onChange={e => setYourName(e.target.value)} placeholder="¿Cómo te llamas?" className={inputCls} />
 
-        <label className={labelCls}>Nombre del proyecto</label>
+        <label htmlFor="cp-name" className={labelCls}>Nombre del proyecto</label>
         <input
+          id="cp-name"
+          autoComplete="off"
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && submit()}
@@ -63,26 +67,28 @@ export const CreateProjectSheet: React.FC<Props> = ({ onClose, onCreated, defaul
           className={inputCls}
         />
 
-        <label className={labelCls}>Tipo</label>
-        <div className="grid grid-cols-3 gap-2 mt-2 mb-5">
+        <div id="cp-type" className={labelCls}>Tipo</div>
+        <div role="group" aria-labelledby="cp-type" className="grid grid-cols-3 gap-2 mt-2 mb-5">
           {PROJECT_TYPES.map(t => (
             <button
               key={t.value}
               onClick={() => setType(t.value)}
-              className={`rounded-2xl py-3 text-sm font-semibold border transition-all ${
+              aria-pressed={type === t.value}
+              className={`rounded-2xl py-3 text-sm font-semibold border transition-colors ${
                 type === t.value
                   ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
               }`}
             >
-              <span className="block text-xl mb-1">{t.emoji}</span>
+              <span aria-hidden="true" className="block text-xl mb-1">{t.emoji}</span>
               {t.label}
             </button>
           ))}
         </div>
 
-        <label className={labelCls}>Moneda</label>
+        <label htmlFor="cp-currency" className={labelCls}>Moneda</label>
         <select
+          id="cp-currency"
           value={currency}
           onChange={e => setCurrency(e.target.value)}
           className="w-full mt-2 mb-5 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:ring-2 focus:ring-blue-500 font-medium text-zinc-900 dark:text-zinc-50"
@@ -95,16 +101,18 @@ export const CreateProjectSheet: React.FC<Props> = ({ onClose, onCreated, defaul
           </optgroup>
         </select>
 
-        {error && <p className="text-sm text-red-500 dark:text-red-400 mb-3">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      </div>
 
+      <div className="px-6 pt-3 pb-6 border-t border-zinc-100 dark:border-zinc-800">
         <button
           onClick={submit}
           disabled={!name.trim() || !yourName.trim() || saving}
-          className="w-full bg-blue-600 text-white rounded-full py-3.5 font-bold hover:bg-blue-700 transition-all disabled:opacity-50 active:scale-[0.98]"
+          className="w-full bg-blue-600 text-white rounded-full py-3.5 font-bold hover:bg-blue-700 transition-colors disabled:opacity-50 active:scale-[0.98]"
         >
           {saving ? 'Creando…' : 'Crear proyecto'}
         </button>
       </div>
-    </div>
+    </Sheet>
   );
 };

@@ -45,14 +45,17 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
   // Chip con avatar + NOMBRE completo (evita confundir iniciales, p. ej. Ana/Andrea).
   const avatar = (pid: string, name: string, on: boolean, onClick: () => void) => (
     <button
+      key={pid}
       onClick={onClick}
       title={name}
-      className={`flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 border transition-all ${
-        on ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40' : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 opacity-70'
+      aria-pressed={on}
+      // Área táctil: +4 px arriba y abajo sin mover el layout (las filas tienen 8 px de hueco).
+      className={`relative after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 border transition-colors ${
+        on ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40' : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900'
       }`}
     >
-      <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${colorOf(pid)}`}>{initials(name)}</span>
-      <span className={`text-xs font-semibold whitespace-nowrap ${on ? 'text-blue-700 dark:text-blue-300' : 'text-zinc-500 dark:text-zinc-400'}`}>{name}</span>
+      <span aria-hidden="true" className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${colorOf(pid)}`}>{initials(name)}</span>
+      <span className={`text-xs font-semibold whitespace-nowrap ${on ? 'text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400'}`}>{name}</span>
     </button>
   );
 
@@ -76,16 +79,18 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
                   value={l.description}
                   onChange={e => update(l.id, x => setDescription(x, e.target.value))}
                   placeholder="Nombre del producto"
+                  aria-label="Nombre del producto"
+                  autoComplete="off"
                   autoFocus
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent outline-none focus:ring-2 focus:ring-blue-500 font-semibold text-sm text-zinc-900 dark:text-zinc-50"
                 />
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">Cantidad</span>
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => update(l.id, x => setQuantity(x, l.quantity - 1))} disabled={l.quantity <= 1} className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 disabled:opacity-30"><Minus size={13} /></button>
-                      <span className="w-6 text-center font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">{l.quantity}</span>
-                      <button onClick={() => update(l.id, x => setQuantity(x, l.quantity + 1))} className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"><Plus size={13} /></button>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => update(l.id, x => setQuantity(x, l.quantity - 1))} disabled={l.quantity <= 1} aria-label="Una unidad menos" className="relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 disabled:opacity-30"><Minus size={13} aria-hidden="true" /></button>
+                      <span aria-live="polite" className="w-6 text-center font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">{l.quantity}</span>
+                      <button onClick={() => update(l.id, x => setQuantity(x, l.quantity + 1))} aria-label="Una unidad más" className="relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"><Plus size={13} aria-hidden="true" /></button>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 ml-auto">
@@ -96,17 +101,18 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
                       onBlur={() => commitPrice(l)}
                       onKeyDown={e => { if (e.key === 'Enter') closeEdit(l); }}
                       inputMode="decimal"
+                      aria-label="Precio total de la línea"
                       className="w-20 text-right px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent outline-none focus:ring-2 focus:ring-blue-500 text-sm font-bold text-zinc-900 dark:text-zinc-50"
                     />
-                    <span className="text-xs font-bold text-zinc-400">{currency === 'EUR' ? '€' : ''}</span>
+                    <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">{currency === 'EUR' ? '€' : ''}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 pt-0.5">
                   <button onClick={() => removeLine(l.id)} className="flex items-center gap-1.5 text-red-600 dark:text-red-400 font-bold text-sm border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 rounded-xl px-3 py-2 hover:bg-red-100 dark:hover:bg-red-950/60">
-                    <Trash2 size={14} /> Eliminar
+                    <Trash2 size={14} aria-hidden="true" /> Eliminar
                   </button>
                   <button onClick={() => closeEdit(l)} className="flex-1 flex items-center justify-center gap-1.5 bg-blue-600 text-white font-bold text-sm rounded-xl px-3 py-2 hover:bg-blue-700">
-                    <Check size={15} /> Hecho
+                    <Check size={15} aria-hidden="true" /> Hecho
                   </button>
                 </div>
               </div>
@@ -115,30 +121,31 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-sm text-zinc-900 dark:text-zinc-50 min-w-0">
                     {l.quantity > 1 && <span className="text-xs font-bold bg-zinc-100 dark:bg-zinc-700 rounded px-1.5 py-0.5 mr-1.5">{l.quantity}×</span>}
-                    {l.description || <span className="text-zinc-400 dark:text-zinc-500 italic">Sin nombre</span>}
+                    {l.description || <span className="text-zinc-500 dark:text-zinc-400 italic">Sin nombre</span>}
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
                     <span className="font-extrabold text-zinc-900 dark:text-zinc-50 tabular-nums">{formatMoney(l.price, currency)}</span>
-                    <button onClick={() => startEdit(l)} className="text-zinc-300 dark:text-zinc-600 hover:text-blue-600 dark:hover:text-blue-400" aria-label="Corregir producto"><Pencil size={13} /></button>
+                    <button onClick={() => startEdit(l)} className="w-11 h-11 -my-3 -mr-3 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-blue-400" aria-label={`Corregir ${l.description || 'producto'}`}><Pencil size={13} aria-hidden="true" /></button>
                   </span>
                 </div>
-                {l.quantity > 1 && <div className="text-[10px] text-zinc-400 dark:text-zinc-500 text-right mt-0.5">{formatMoney(up, currency)}/ud</div>}
+                {l.quantity > 1 && <div className="text-[10px] text-zinc-500 dark:text-zinc-400 text-right mt-0.5">{formatMoney(up, currency)}/ud</div>}
 
                 {/* Colapsado y uniforme → chips que reparten la línea entera */}
                 {!open && uniform && (
                   <div className="flex gap-2 mt-2.5 flex-wrap">
                     {people.map(p => avatar(p.id, p.name, owners.includes(p.id), () => update(l.id, x => toggleAll(x, p.id))))}
-                    {owners.length > 1 && <span className="text-[11px] text-zinc-400 dark:text-zinc-500 self-center ml-1">{formatMoney(l.price / owners.length, currency)} c/u</span>}
+                    {owners.length > 1 && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 self-center ml-1">{formatMoney(l.price / owners.length, currency)} c/u</span>}
                   </div>
                 )}
 
                 {/* Colapsado y divergente → resumen bloqueado por unidades */}
                 {!open && !uniform && (
                   <div className="flex items-center flex-wrap gap-2 mt-2.5 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl px-2.5 py-2">
-                    <span className="flex items-center gap-1 text-[10px] font-bold text-zinc-500 dark:text-zinc-400"><Lock size={11} /> Por unidades</span>
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-zinc-600 dark:text-zinc-400"><Lock size={11} aria-hidden="true" /> Por unidades</span>
                     {people.filter(p => (shares[p.id] || 0) > 0).map(p => (
                       <span key={p.id} className="flex items-center gap-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-full pl-0.5 pr-2 py-0.5">
-                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold ${colorOf(p.id)}`}>{initials(nameOf(p.id))}</span>
+                        <span aria-hidden="true" className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold ${colorOf(p.id)}`}>{initials(nameOf(p.id))}</span>
+                        <span className="sr-only">{nameOf(p.id)}:</span>
                         <span className="text-[11px] font-bold text-zinc-900 dark:text-zinc-50">{formatMoney(shares[p.id], currency)}</span>
                       </span>
                     ))}
@@ -148,11 +155,11 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
                 {/* Controles por unidades (solo cantidad > 1) */}
                 {l.quantity > 1 && (
                   <div className="flex items-center justify-between mt-2.5">
-                    <button onClick={() => setExpanded(open ? null : l.id)} className="flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                      {open ? <><ChevronUp size={13} /> Cerrar unidades</> : <><Layers size={13} /> {uniform ? 'Repartir por unidades' : 'Editar por unidades'}</>}
+                    <button onClick={() => setExpanded(open ? null : l.id)} aria-expanded={open} className="flex items-center gap-1 py-2 -my-2 text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                      {open ? <><ChevronUp size={13} aria-hidden="true" /> Cerrar unidades</> : <><Layers size={13} aria-hidden="true" /> {uniform ? 'Repartir por unidades' : 'Editar por unidades'}</>}
                     </button>
                     {assignedUnits > 0 && (
-                      <button onClick={() => update(l.id, resetLine)} className="flex items-center gap-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500"><RotateCcw size={11} /> Restablecer</button>
+                      <button onClick={() => update(l.id, resetLine)} className="flex items-center gap-1 py-2 -my-2 pl-3 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400"><RotateCcw size={11} aria-hidden="true" /> Restablecer</button>
                     )}
                   </div>
                 )}
@@ -163,9 +170,9 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
                     {l.units.map((uOwners, idx) => (
                       <div key={idx} className="bg-zinc-50 dark:bg-zinc-800 rounded-xl p-2.5">
                         <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide">Unidad #{idx + 1}</span>
+                          <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">Unidad #{idx + 1}</span>
                           <span className="text-[11px] font-bold text-zinc-900 dark:text-zinc-50">
-                            {uOwners.length ? (uOwners.length === 1 ? formatMoney(up, currency) : `${formatMoney(up / uOwners.length, currency)} c/u`) : <span className="text-zinc-400 dark:text-zinc-500 font-semibold">Sin asignar</span>}
+                            {uOwners.length ? (uOwners.length === 1 ? formatMoney(up, currency) : `${formatMoney(up / uOwners.length, currency)} c/u`) : <span className="text-zinc-500 dark:text-zinc-400 font-semibold">Sin asignar</span>}
                           </span>
                         </div>
                         <div className="flex gap-2 flex-wrap">
@@ -185,7 +192,7 @@ export const ItemAssigner: React.FC<Props> = ({ people, lines, setLines, currenc
         onClick={addLine}
         className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 py-3 text-sm font-bold text-zinc-500 dark:text-zinc-400 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-all"
       >
-        <Plus size={16} /> Añadir producto
+        <Plus size={16} aria-hidden="true" /> Añadir producto
       </button>
     </div>
   );

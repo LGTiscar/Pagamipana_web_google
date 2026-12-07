@@ -9,6 +9,8 @@ import { AddExpenseSheet } from './AddExpenseSheet';
 import { ScanExpenseSheet } from './ScanExpenseSheet';
 import { InvitePanel } from './InvitePanel';
 import { useVisualViewport } from '../hooks/useVisualViewport';
+import { CircleButton } from './CircleButton';
+import { Sheet, ConfirmDialog } from './Sheet';
 
 const num = (s: string) => { const v = parseFloat((s ?? '').replace(',', '.')); return isNaN(v) ? 0 : v; };
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -72,7 +74,12 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   // Aviso tras apuntar/deshacer un pago (se va solo a los 5 s). `undo` = se puede deshacer desde él.
   const [toast, setToast] = useState<{ title: string; detail: string; undo?: PaymentRef } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // fallo al cargar: sustituye el contenido
+  // Fallos de acciones puntuales: aviso sobre la lista (o dentro de su diálogo), sin taparla.
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [expenseError, setExpenseError] = useState<string | null>(null);
+  const [settleError, setSettleError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showScan, setShowScan] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
@@ -184,7 +191,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
         ]);
         setDetailCache(prev => ({ ...prev, [e.id]: { shares, lines: items ? linesFromItems(items) : null } }));
       } catch (err: any) {
-        setError(err.message ?? 'No se pudo cargar el detalle del gasto.');
+        setActionError(err.message ?? 'No se pudo cargar el detalle del gasto.');
       } finally {
         setLoadingDetailId(null);
       }
@@ -194,7 +201,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   // Abre el gasto en modo edición, reutilizando el detalle ya cargado al desplegarlo.
   const openEdit = async (e: Expense) => {
     setOpeningId(e.id);
-    setError(null);
+    setActionError(null);
     try {
       const cached = detailCache[e.id];
       if (e.source === 'ocr') {
@@ -205,7 +212,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
         setEditManual({ expense: e, shares });
       }
     } catch (err: any) {
-      setError(err.message ?? 'No se pudo abrir el gasto para editar.');
+      setActionError(err.message ?? 'No se pudo abrir el gasto para editar.');
     } finally {
       setOpeningId(null);
     }
@@ -214,12 +221,13 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   const doDeleteExpense = async () => {
     if (!confirmExpense) return;
     setDeletingExpense(true);
+    setExpenseError(null);
     try {
       await deleteExpense(confirmExpense.id);
       setConfirmExpense(null);
       await load();
     } catch (e: any) {
-      setError(e.message ?? 'No se pudo eliminar el gasto.');
+      setExpenseError(e.message ?? 'No se pudo eliminar el gasto.');
     } finally {
       setDeletingExpense(false);
     }
@@ -229,6 +237,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   const openSettle = (s: Settlement) => {
     setSettleTarget({ from: s.from, to: s.to });
     setSettleAmount(s.amount.toFixed(2));
+    setSettleError(null);
   };
 
   // Pago libre: entre dos personas cualesquiera y por el importe que sea (un bizum o una
@@ -239,6 +248,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
     if (!from || !to) return;
     setSettleTarget({ from, to });
     setSettleAmount('');
+    setSettleError(null);
   };
 
   // Importe que la app sugiere para el par elegido (null si ese par no está entre los sugeridos).
@@ -249,10 +259,10 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   const doSettle = async () => {
     if (!settleTarget) return;
     const amount = r2(num(settleAmount));
-    if (amount <= 0) { setError('Introduce un importe mayor que 0.'); return; }
+    if (amount <= 0) { setSettleError('Introduce un importe mayor que 0.'); return; }
     if (settleTarget.from === settleTarget.to) return;
     setSettling(true);
-    setError(null);
+    setSettleError(null);
     const { from, to } = settleTarget;
     try {
       const id = await recordSettlement(project.id, from, to, amount, myProfileId);
@@ -264,7 +274,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
         undo: { id, from_participant: from, to_participant: to, amount },
       });
     } catch (e: any) {
-      setError(e.message ?? 'No se pudo registrar el pago.');
+      setSettleError(e.message ?? 'No se pudo registrar el pago.');
     } finally {
       setSettling(false);
     }
@@ -273,7 +283,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
   // Deshace un pago (desde el aviso, sin confirmar; desde las listas, tras confirmar).
   const undoPayment = async (p: PaymentRef) => {
     setUndoing(true);
-    setError(null);
+    setActionError(null);
     try {
       await deleteSettlement(p.id);
       await refreshPayments();
@@ -284,7 +294,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
       });
     } catch (e: any) {
       setConfirmUndo(null);
-      setError(e.message ?? 'No se pudo deshacer el pago.');
+      setActionError(e.message ?? 'No se pudo deshacer el pago.');
     } finally {
       setUndoing(false);
     }
@@ -292,13 +302,13 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
 
   const doDelete = async () => {
     setDeleting(true);
+    setDeleteError(null);
     try {
       await deleteProject(project.id);
       onBack();
     } catch (e: any) {
-      setError(e.message ?? 'No se pudo eliminar el proyecto.');
+      setDeleteError(e.message ?? 'No se pudo eliminar el proyecto.');
       setDeleting(false);
-      setConfirmDelete(false);
     }
   };
 
@@ -319,13 +329,13 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
     <div className="w-full max-w-md h-full flex flex-col bg-zinc-50 dark:bg-zinc-950 shadow-sm relative">
       {/* Header */}
       <header className="px-4 pt-6 pb-3 flex items-center gap-3 shrink-0">
-        <button onClick={onBack} className="w-9 h-9 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white active:scale-95">
-          <ChevronLeft size={20} />
-        </button>
-        <div className="w-9 h-9 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 flex items-center justify-center text-lg">{projectEmoji(project.type)}</div>
+        <CircleButton onClick={onBack} label="Volver a mis proyectos">
+          <ChevronLeft size={20} aria-hidden="true" />
+        </CircleButton>
+        <div aria-hidden="true" className="w-9 h-9 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 flex items-center justify-center text-lg">{projectEmoji(project.type)}</div>
         <h1 className="text-lg font-bold text-zinc-900 dark:text-zinc-50 truncate flex-1">{project.name}</h1>
         {!loading && participants.length > 0 && (
-          <div className="flex -space-x-2">
+          <div className="flex -space-x-2" aria-hidden="true">
             {participants.slice(0, 4).map(p => (
               <span key={p.id} className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ring-2 ring-zinc-50 dark:ring-zinc-950 ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
             ))}
@@ -342,22 +352,29 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
             <><div className="text-xs font-bold text-blue-700 dark:text-blue-300">En total, te deben</div>
               <div className="text-2xl font-extrabold text-blue-700 dark:text-blue-300 tabular-nums">+{formatMoney(myNet, cur)}</div></>
           ) : (
-            <><div className="text-xs font-bold text-red-500 dark:text-red-400">En total, debes</div>
-              <div className="text-2xl font-extrabold text-red-500 dark:text-red-400 tabular-nums">{formatMoney(myNet, cur)}</div></>
+            <><div className="text-xs font-bold text-red-600 dark:text-red-400">En total, debes</div>
+              <div className="text-2xl font-extrabold text-red-600 dark:text-red-400 tabular-nums">{formatMoney(myNet, cur)}</div></>
           )}
+        </div>
+      )}
+
+      {actionError && (
+        <div role="alert" className="mx-4 mb-3 flex items-start gap-2 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-sm font-medium shrink-0">
+          <span className="flex-1">{actionError}</span>
+          <button onClick={() => setActionError(null)} className="font-bold underline py-2 -my-2">Cerrar</button>
         </div>
       )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto px-4 pb-28 no-scrollbar">
         {loading ? (
-          <div className="flex justify-center pt-10"><Loader2 className="animate-spin text-zinc-300 dark:text-zinc-600" size={26} /></div>
+          <div role="status" aria-label="Cargando proyecto" className="flex justify-center pt-10"><Loader2 className="animate-spin text-zinc-500 dark:text-zinc-400" size={26} aria-hidden="true" /></div>
         ) : error ? (
-          <div className="text-center text-red-500 dark:text-red-400 text-sm pt-8">{error}</div>
+          <div role="alert" className="text-center text-red-600 dark:text-red-400 text-sm pt-8">{error}</div>
         ) : tab === 'gastos' ? (
           feed.length === 0 ? (
             <div className="text-center pt-14 px-6">
-              <div className="text-4xl mb-3">🧾</div>
+              <div aria-hidden="true" className="text-4xl mb-3">🧾</div>
               <p className="font-bold text-zinc-900 dark:text-zinc-50">Aún no hay gastos</p>
               <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Añade el primero con el botón +.</p>
             </div>
@@ -375,19 +392,19 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                         aria-expanded={open}
                         className="w-full flex items-center gap-3 p-3 text-left active:bg-zinc-50 dark:active:bg-zinc-800/50"
                       >
-                        <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-                          <ArrowRightLeft size={17} />
+                        <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-emerald-700 dark:text-emerald-400 shrink-0">
+                          <ArrowRightLeft size={17} aria-hidden="true" />
                         </span>
                         <span className="flex-1 min-w-0">
                           <span className="block font-bold text-zinc-900 dark:text-zinc-50 text-sm truncate">{nameOf(p.from_participant)} pagó a {nameOf(p.to_participant)}</span>
-                          <span className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1 flex items-center gap-1.5 min-w-0">
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5 min-w-0">
                             <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">Pago</span>
                             <span className="truncate">{formatWhen(p.created_at)}</span>
                           </span>
                         </span>
-                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">{formatMoney(p.amount, cur)}</span>
-                        <span className="text-zinc-300 dark:text-zinc-600 shrink-0">
-                          <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+                        <span className="font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">{formatMoney(p.amount, cur)}</span>
+                        <span className="text-zinc-500 dark:text-zinc-400 shrink-0">
+                          <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
                         </span>
                       </button>
 
@@ -398,23 +415,23 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                               <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${colorOf(p.from_participant)}`}>{initials(nameOf(p.from_participant))}</span>
                               <span className="max-w-full text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate">{nameOf(p.from_participant)}{p.from_participant === myParticipant?.id && ' (tú)'}</span>
                             </span>
-                            <span className="flex-1 flex flex-col items-center gap-0.5 text-zinc-300 dark:text-zinc-600">
-                              <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">{formatMoney(p.amount, cur)}</span>
-                              <ArrowRight size={18} />
+                            <span className="flex-1 flex flex-col items-center gap-0.5 text-zinc-500 dark:text-zinc-400">
+                              <span className="text-base font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">{formatMoney(p.amount, cur)}</span>
+                              <ArrowRight size={18} aria-hidden="true" />
                             </span>
                             <span className="w-24 min-w-0 flex flex-col items-center gap-1">
                               <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${colorOf(p.to_participant)}`}>{initials(nameOf(p.to_participant))}</span>
                               <span className="max-w-full text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate">{nameOf(p.to_participant)}{p.to_participant === myParticipant?.id && ' (tú)'}</span>
                             </span>
                           </div>
-                          <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1.5 px-1">
+                          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1.5 px-1">
                             {paymentMeta(p)}. Ya está descontado de los balances.
                           </div>
                           <button
                             onClick={() => setConfirmUndo(p)}
-                            className="w-full mt-4 flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-bold bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60"
+                            className="w-full mt-4 flex items-center justify-center gap-1.5 rounded-full py-3 text-sm font-bold bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60"
                           >
-                            <Undo2 size={15} /> Deshacer pago
+                            <Undo2 size={15} aria-hidden="true" /> Deshacer pago
                           </button>
                         </div>
                       )}
@@ -433,20 +450,20 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                     className="w-full flex items-center gap-3 p-3 text-left active:bg-zinc-50 dark:active:bg-zinc-800/50"
                   >
                     <span className="w-9 h-9 rounded-xl bg-zinc-50 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 dark:text-zinc-400 shrink-0">
-                      {isOcr ? <Receipt size={17} /> : <Pencil size={16} />}
+                      {isOcr ? <Receipt size={17} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />}
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className="block font-bold text-zinc-900 dark:text-zinc-50 text-sm truncate">{e.description}</span>
-                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1 flex items-center gap-1.5 min-w-0">
-                        <span className={`shrink-0 text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded ${isOcr ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'}`}>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5 min-w-0">
+                        <span className={`shrink-0 text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded ${isOcr ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'}`}>
                           {isOcr ? 'Ticket' : 'Manual'}
                         </span>
                         <span className="truncate">Pagó {nameOf(e.paid_by)}</span>
                       </span>
                     </span>
                     <span className="font-extrabold text-zinc-900 dark:text-zinc-50 tabular-nums shrink-0">{formatMoney(Number(e.amount_total), cur)}</span>
-                    <span className="text-zinc-300 dark:text-zinc-600 shrink-0">
-                      {loadingDetailId === e.id ? <Loader2 size={15} className="animate-spin" /> : <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} />}
+                    <span className="text-zinc-500 dark:text-zinc-400 shrink-0">
+                      {loadingDetailId === e.id ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
                     </span>
                   </button>
 
@@ -456,22 +473,22 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                       <div className="flex items-center gap-2.5 bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 rounded-xl px-3 py-2.5">
                         <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${colorOf(e.paid_by)}`}>{initials(nameOf(e.paid_by))}</span>
                         <span className="flex-1 min-w-0">
-                          <span className="block text-[11px] font-bold text-zinc-400 dark:text-zinc-500">Pagó</span>
+                          <span className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Pagó</span>
                           <span className="block text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">{nameOf(e.paid_by)}{e.paid_by === myParticipant?.id && ' (tú)'}</span>
                         </span>
                         <span className="text-base font-extrabold text-zinc-900 dark:text-zinc-50 tabular-nums">{formatMoney(Number(e.amount_total), cur)}</span>
                       </div>
-                      <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1.5 px-1">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1.5 px-1">
                         {formatDate(e.created_at)} · {SPLIT_LABEL[e.split_type] ?? 'Reparto'}
                       </div>
 
                       {/* A quién le toca qué */}
-                      <div className="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide mt-3 mb-2 px-1">Reparto</div>
+                      <div className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-3 mb-2 px-1">Reparto</div>
                       {(() => {
                         const consumers = participants
                           .map(p => ({ p, amount: detail.shares.find(s => s.participant_id === p.id)?.amount ?? 0 }))
                           .filter(x => x.amount > 0.005);
-                        if (consumers.length === 0) return <div className="text-[11px] text-zinc-400 dark:text-zinc-500 px-1">Sin reparto registrado.</div>;
+                        if (consumers.length === 0) return <div className="text-[11px] text-zinc-500 dark:text-zinc-400 px-1">Sin reparto registrado.</div>;
                         return (
                           <div className="space-y-2.5">
                             {consumers.map(({ p, amount }) => {
@@ -485,7 +502,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                                     <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${colorOf(p.id)}`}>{initials(p.display_name)}</span>
                                     <span className="flex-1 min-w-0">
                                       <span className="block text-sm font-bold text-zinc-800 dark:text-zinc-100 truncate">{p.display_name}{p.id === myParticipant?.id && ' (tú)'}</span>
-                                      <span className={`block text-[11px] ${isPayer ? 'text-zinc-400 dark:text-zinc-500' : 'text-red-500 dark:text-red-400'}`}>
+                                      <span className={`block text-[11px] ${isPayer ? 'text-zinc-500 dark:text-zinc-400' : 'text-red-600 dark:text-red-400'}`}>
                                         {isPayer ? 'Su parte (ya pagada)' : `Debe ${formatMoney(amount, cur)} a ${nameOf(e.paid_by)}`}
                                       </span>
                                     </span>
@@ -498,7 +515,7 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                                           <span className="text-zinc-500 dark:text-zinc-400 min-w-0 truncate">
                                             <span className="font-semibold">{unitsLabel(l, p.id)}</span>{l.description || 'Producto'}
                                           </span>
-                                          <span className="text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0 ml-2">{formatMoney(share, cur)}</span>
+                                          <span className="text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0 ml-2">{formatMoney(share, cur)}</span>
                                         </div>
                                       ))}
                                     </div>
@@ -515,15 +532,15 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                         <button
                           onClick={() => openEdit(e)}
                           disabled={openingId === e.id}
-                          className="flex-1 flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950 disabled:opacity-50"
+                          className="flex-1 flex items-center justify-center gap-1.5 rounded-full py-3 text-sm font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950 disabled:opacity-50"
                         >
-                          {openingId === e.id ? <Loader2 size={15} className="animate-spin" /> : <Pencil size={15} />} Editar
+                          {openingId === e.id ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />} Editar
                         </button>
                         <button
-                          onClick={() => setConfirmExpense(e)}
-                          className="flex-1 flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-bold bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60"
+                          onClick={() => { setExpenseError(null); setConfirmExpense(e); }}
+                          className="flex-1 flex items-center justify-center gap-1.5 rounded-full py-3 text-sm font-bold bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60"
                         >
-                          <Trash2 size={15} /> Borrar
+                          <Trash2 size={15} aria-hidden="true" /> Borrar
                         </button>
                       </div>
                     </div>
@@ -535,20 +552,20 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
           )
         ) : tab === 'balances' ? (
           <div>
-            <div className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide mb-2">Saldo de cada uno</div>
+            <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mb-2">Saldo de cada uno</h2>
             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl divide-y divide-zinc-100 dark:divide-zinc-800 mb-5">
               {balances.map(b => {
                 const pct = Math.min(50, (Math.abs(b.net) / maxAbs) * 50);
                 return (
                   <div key={b.participant_id} className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${colorOf(b.participant_id)}`}>{initials(b.display_name)}</span>
+                      <span aria-hidden="true" className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${colorOf(b.participant_id)}`}>{initials(b.display_name)}</span>
                       <span className="flex-1 font-semibold text-zinc-900 dark:text-zinc-50">{b.display_name}</span>
-                      <span className={`font-extrabold tabular-nums ${b.net > 0.005 ? 'text-blue-700 dark:text-blue-400' : b.net < -0.005 ? 'text-red-500 dark:text-red-400' : 'text-zinc-400 dark:text-zinc-500'}`}>
+                      <span className={`font-extrabold tabular-nums ${b.net > 0.005 ? 'text-blue-700 dark:text-blue-400' : b.net < -0.005 ? 'text-red-600 dark:text-red-400' : 'text-zinc-500 dark:text-zinc-400'}`}>
                         {b.net > 0.005 ? '+' : ''}{formatMoney(b.net, cur)}
                       </span>
                     </div>
-                    <div className="h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full mt-2 relative overflow-hidden">
+                    <div aria-hidden="true" className="h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full mt-2 relative overflow-hidden">
                       {b.net > 0.005 && <div className="absolute top-0 bottom-0 rounded-full bg-blue-500" style={{ left: '50%', width: `${pct}%` }} />}
                       {b.net < -0.005 && <div className="absolute top-0 bottom-0 rounded-full bg-red-400" style={{ right: '50%', width: `${pct}%` }} />}
                     </div>
@@ -557,21 +574,22 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
               })}
             </div>
 
-            <div className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide mb-2">
+            <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mb-2">
               Cómo saldar {settlements.length > 0 && `· ${settlements.length} pago${settlements.length > 1 ? 's' : ''}`}
-            </div>
+            </h2>
             {settlements.length === 0 ? (
-              <div className="text-sm text-zinc-400 dark:text-zinc-500 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-5 text-center">Todo saldado ✓</div>
+              <div className="text-sm text-zinc-500 dark:text-zinc-400 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-5 text-center">Todo saldado ✓</div>
             ) : (
               <div className="space-y-2">
                 {settlements.map((s, i) => (
                   <div key={i} className="flex items-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-3 py-3">
-                    <span className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${colorOf(s.from)}`}>{initials(nameOf(s.from))}</span>
-                    <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-100 flex-1 min-w-0 truncate">{nameOf(s.from)} <span className="text-zinc-300 dark:text-zinc-600">→</span> {nameOf(s.to)}</span>
+                    <span aria-hidden="true" className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${colorOf(s.from)}`}>{initials(nameOf(s.from))}</span>
+                    <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-100 flex-1 min-w-0 truncate">{nameOf(s.from)} <span aria-hidden="true" className="text-zinc-500 dark:text-zinc-400">→</span><span className="sr-only">paga a</span> {nameOf(s.to)}</span>
                     <span className="font-extrabold text-zinc-900 dark:text-zinc-50 tabular-nums">{formatMoney(s.amount, cur)}</span>
                     <button
                       onClick={() => openSettle(s)}
-                      className="ml-1 shrink-0 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 rounded-full px-3 py-1.5 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-950"
+                      aria-label={`Saldar: ${nameOf(s.from)} a ${nameOf(s.to)}, ${formatMoney(s.amount, cur)}`}
+                      className="relative after:absolute after:-inset-y-2 after:-inset-x-1 after:content-[''] ml-1 shrink-0 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 rounded-full px-3 py-1.5 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-950"
                     >Saldar</button>
                   </div>
                 ))}
@@ -582,10 +600,10 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
             {payments.length > 0 && (
               <>
                 <div className="flex items-baseline justify-between mt-6 mb-2">
-                  <div className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide">
+                  <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
                     Ya saldado · {payments.length} pago{payments.length > 1 ? 's' : ''}
                   </div>
-                  <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{formatMoney(paidTotal, cur)}</div>
+                  <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">{formatMoney(paidTotal, cur)}</div>
                 </div>
                 <div className="space-y-2">
                   {(showAllPayments ? payments : payments.slice(0, SETTLED_PREVIEW)).map(p => (
@@ -593,23 +611,23 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                       <span className="relative w-7 h-7 shrink-0">
                         <span className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold opacity-75 ${colorOf(p.from_participant)}`}>{initials(nameOf(p.from_participant))}</span>
                         <span className="absolute -right-1 -bottom-1 w-4 h-4 rounded-full bg-emerald-500 dark:bg-emerald-400 border-2 border-white dark:border-zinc-900 flex items-center justify-center text-white dark:text-emerald-950">
-                          <Check size={9} strokeWidth={4} />
+                          <Check size={9} strokeWidth={4} aria-hidden="true" />
                         </span>
                       </span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-sm font-semibold text-zinc-600 dark:text-zinc-300 truncate">
-                          {nameOf(p.from_participant)} <span className="text-zinc-300 dark:text-zinc-600">→</span> {nameOf(p.to_participant)}
+                          {nameOf(p.from_participant)} <span aria-hidden="true" className="text-zinc-500 dark:text-zinc-400">→</span><span className="sr-only">pagó a</span> {nameOf(p.to_participant)}
                         </span>
-                        <span className="block text-[11px] text-zinc-400 dark:text-zinc-500 truncate">{paymentMeta(p)}</span>
+                        <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{paymentMeta(p)}</span>
                       </span>
-                      <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">{formatMoney(p.amount, cur)}</span>
+                      <span className="font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">{formatMoney(p.amount, cur)}</span>
                       <button
                         onClick={() => setConfirmUndo(p)}
                         aria-label={`Deshacer el pago de ${nameOf(p.from_participant)} a ${nameOf(p.to_participant)}`}
                         title="Deshacer"
-                        className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-200"
+                        className="shrink-0 w-11 h-11 -my-1 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-200"
                       >
-                        <Undo2 size={16} />
+                        <Undo2 size={16} aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -629,9 +647,9 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
                   onClick={openFreeSettle}
                   className="inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                 >
-                  <Plus size={15} /> Registrar otro pago
+                  <Plus size={15} aria-hidden="true" /> Registrar otro pago
                 </button>
-                <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
                   ¿Un bizum o una transferencia por vuestra cuenta? Apúntalo y se recalculan las cuentas.
                 </p>
               </div>
@@ -649,17 +667,17 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
             />
             {isCreator ? (
               <button
-                onClick={() => setConfirmDelete(true)}
+                onClick={() => { setDeleteError(null); setConfirmDelete(true); }}
                 className="w-full mt-6 flex items-center justify-center gap-2 text-red-600 dark:text-red-400 font-bold border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 rounded-2xl py-3 hover:bg-red-100 dark:hover:bg-red-950/60 transition-all"
               >
-                <Trash2 size={16} /> Eliminar proyecto
+                <Trash2 size={16} aria-hidden="true" /> Eliminar proyecto
               </button>
             ) : (
               <button
                 onClick={() => { setLeaveError(null); setConfirmLeave(true); }}
                 className="w-full mt-6 flex items-center justify-center gap-2 text-red-600 dark:text-red-400 font-bold border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 rounded-2xl py-3 hover:bg-red-100 dark:hover:bg-red-950/60 transition-all"
               >
-                <DoorOpen size={16} /> Salir del proyecto
+                <DoorOpen size={16} aria-hidden="true" /> Salir del proyecto
               </button>
             )}
           </div>
@@ -675,19 +693,21 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
               <>
                 <button onClick={() => { setFabOpen(false); setShowScan(true); }} className="flex items-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 font-bold text-sm rounded-full pl-4 pr-2 py-2 shadow-lg animate-fade-in">
                   Escanear ticket
-                  <span className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center"><Camera size={16} /></span>
+                  <span aria-hidden="true" className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center"><Camera size={16} aria-hidden="true" /></span>
                 </button>
                 <button onClick={() => { setFabOpen(false); setShowAdd(true); }} className="flex items-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 font-bold text-sm rounded-full pl-4 pr-2 py-2 shadow-lg animate-fade-in">
                   Gasto manual
-                  <span className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center"><Pencil size={15} /></span>
+                  <span aria-hidden="true" className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center"><Pencil size={15} aria-hidden="true" /></span>
                 </button>
               </>
             )}
             <button
               onClick={() => setFabOpen(v => !v)}
               className="w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/40 hover:bg-blue-700 active:scale-95 transition-all"
-              aria-label="Añadir gasto"
-            ><Plus size={28} className={`transition-transform ${fabOpen ? 'rotate-45' : ''}`} /></button>
+              aria-label={fabOpen ? 'Cerrar menú de añadir' : 'Añadir gasto'}
+              aria-haspopup="menu"
+              aria-expanded={fabOpen}
+            ><Plus size={28} aria-hidden="true" className={`transition-transform ${fabOpen ? 'rotate-45' : ''}`} /></button>
           </div>
         </>
       )}
@@ -698,10 +718,10 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
           role="status"
           className={`absolute left-4 right-4 z-40 flex items-center gap-2.5 rounded-2xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 pl-3.5 pr-1.5 py-1.5 shadow-xl animate-fade-in ${tab === 'gastos' ? 'bottom-44' : 'bottom-24'}`}
         >
-          <CircleCheck size={20} className="shrink-0 text-emerald-400 dark:text-emerald-600" />
+          <CircleCheck size={20} className="shrink-0 text-emerald-400 dark:text-emerald-600" aria-hidden="true" />
           <span className="flex-1 min-w-0 py-1.5">
             <span className="block text-sm font-bold">{toast.title}</span>
-            <span className="block text-xs text-zinc-300 dark:text-zinc-600 truncate">{toast.detail}</span>
+            <span className="block text-xs text-zinc-500 dark:text-zinc-400 truncate">{toast.detail}</span>
           </span>
           {toast.undo && (
             <button
@@ -714,16 +734,21 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
       )}
 
       {/* Bottom nav */}
-      <nav className="shrink-0 flex bg-white dark:bg-zinc-900 border-t border-zinc-100 dark:border-zinc-800 px-2 pt-2 pb-5">
-        <button onClick={() => setTab('gastos')} className={`flex-1 flex flex-col items-center gap-1 text-[11px] font-bold ${tab === 'gastos' ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-400 dark:text-zinc-500'}`}>
-          <Receipt size={18} /> Gastos
-        </button>
-        <button onClick={() => setTab('balances')} className={`flex-1 flex flex-col items-center gap-1 text-[11px] font-bold ${tab === 'balances' ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-400 dark:text-zinc-500'}`}>
-          <Scale size={18} /> Balances
-        </button>
-        <button onClick={() => setTab('miembros')} className={`flex-1 flex flex-col items-center gap-1 text-[11px] font-bold ${tab === 'miembros' ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-400 dark:text-zinc-500'}`}>
-          <Users size={18} /> Miembros
-        </button>
+      <nav aria-label="Secciones del proyecto" className="shrink-0 flex bg-white dark:bg-zinc-900 border-t border-zinc-100 dark:border-zinc-800 px-2 pt-1.5 pb-4">
+        {([
+          ['gastos', 'Gastos', Receipt],
+          ['balances', 'Balances', Scale],
+          ['miembros', 'Miembros', Users],
+        ] as const).map(([key, label, Icon]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            aria-current={tab === key ? 'page' : undefined}
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold ${tab === key ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-500 dark:text-zinc-400'}`}
+          >
+            <Icon size={18} aria-hidden="true" /> {label}
+          </button>
+        ))}
       </nav>
 
       {showAdd && (
@@ -773,132 +798,127 @@ export const ProjectDetail: React.FC<Props> = ({ project, myProfileId, onBack })
       )}
 
       {confirmExpense && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => !deletingExpense && setConfirmExpense(null)}>
-          <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">¿Eliminar este gasto?</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">
-              «{confirmExpense.description}» · {formatMoney(Number(confirmExpense.amount_total), cur)}. Se recalcularán los balances. No se puede deshacer.
-            </p>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setConfirmExpense(null)} disabled={deletingExpense} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
-              <button onClick={doDeleteExpense} disabled={deletingExpense} className="flex-1 rounded-full py-3 font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">{deletingExpense ? 'Eliminando…' : 'Eliminar'}</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="¿Eliminar este gasto?"
+          body={<>«{confirmExpense.description}» · {formatMoney(Number(confirmExpense.amount_total), cur)}. Se recalcularán los balances. No se puede deshacer.</>}
+          confirmLabel="Eliminar"
+          busyLabel="Eliminando…"
+          busy={deletingExpense}
+          error={expenseError}
+          onConfirm={doDeleteExpense}
+          onCancel={() => setConfirmExpense(null)}
+        />
       )}
 
       {confirmUndo && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => !undoing && setConfirmUndo(null)}>
-          <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">¿Deshacer este pago?</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">
-              {nameOf(confirmUndo.from_participant)} → {nameOf(confirmUndo.to_participant)} · {formatMoney(confirmUndo.amount, cur)}.
-              Volverá a contar como pendiente y se recalcularán las cuentas.
-            </p>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setConfirmUndo(null)} disabled={undoing} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
-              <button onClick={() => undoPayment(confirmUndo)} disabled={undoing} className="flex-1 rounded-full py-3 font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">{undoing ? 'Deshaciendo…' : 'Deshacer'}</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="¿Deshacer este pago?"
+          body={<>{nameOf(confirmUndo.from_participant)} → {nameOf(confirmUndo.to_participant)} · {formatMoney(confirmUndo.amount, cur)}. Volverá a contar como pendiente y se recalcularán las cuentas.</>}
+          confirmLabel="Deshacer"
+          busyLabel="Deshaciendo…"
+          busy={undoing}
+          onConfirm={() => undoPayment(confirmUndo)}
+          onCancel={() => setConfirmUndo(null)}
+        />
       )}
 
       {settleTarget && (
-        <div
-          className="fixed inset-x-0 top-0 h-[100dvh] z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm"
-          style={settleViewport ? { top: settleViewport.top, height: settleViewport.height } : undefined}
-          onClick={() => !settling && setSettleTarget(null)}
+        // El fondo sigue al visualViewport para que el teclado no tape la hoja.
+        <Sheet
+          onClose={() => setSettleTarget(null)}
+          dismissible={!settling}
+          backdropStyle={settleViewport ? { top: settleViewport.top, height: settleViewport.height } : undefined}
+          className="p-6 max-h-full overflow-y-auto"
         >
-          <div className="w-full sm:max-w-sm max-h-full overflow-y-auto bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">Registrar pago</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-              Apunta un pago entre dos personas, entero o solo una parte. No tiene por qué ser el que sugiere la app.
-            </p>
-            <div className="flex gap-3 mt-4">
-              <label className="flex-1 min-w-0">
-                <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide">Paga</span>
-                <select
-                  value={settleTarget.from}
-                  onChange={e => {
-                    const from = e.target.value;
-                    // Si choca con quien recibe, se intercambian en vez de dejar un pago a uno mismo.
-                    setSettleTarget(t => t && ({ from, to: from === t.to ? t.from : t.to }));
-                  }}
-                  className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
-                >
-                  {participants.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}
-                </select>
-              </label>
-              <label className="flex-1 min-w-0">
-                <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wide">Recibe</span>
-                <select
-                  value={settleTarget.to}
-                  onChange={e => {
-                    const to = e.target.value;
-                    setSettleTarget(t => t && ({ to, from: to === t.from ? t.to : t.from }));
-                  }}
-                  className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
-                >
-                  {participants.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="text-center py-3">
-              <input
-                value={settleAmount}
-                onChange={e => setSettleAmount(e.target.value)}
-                inputMode="decimal"
-                placeholder="0,00"
-                autoFocus
-                className="w-full text-center text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-700 outline-none bg-transparent"
-              />
-              <div className="text-xs text-zinc-400 dark:text-zinc-500 font-semibold mt-1">
-                Importe ({cur}){settleSuggested != null && ` · sugerido ${formatMoney(settleSuggested, cur)}`}
-              </div>
-            </div>
-            {settleSuggested != null ? (
-              <button
-                onClick={() => setSettleAmount(settleSuggested.toFixed(2))}
-                className="w-full text-xs font-bold text-blue-600 dark:text-blue-400 mb-4"
-              >Saldar todo ({formatMoney(settleSuggested, cur)})</button>
-            ) : (
-              <p className="text-xs text-center text-zinc-400 dark:text-zinc-500 mb-4">
-                Este pago no está entre los sugeridos; al guardarlo se recalcula quién debe a quién.
-              </p>
-            )}
-            <div className="flex gap-3">
-              <button onClick={() => setSettleTarget(null)} disabled={settling} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
-              <button onClick={doSettle} disabled={settling || num(settleAmount) <= 0} className="flex-1 rounded-full py-3 font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">{settling ? 'Guardando…' : 'Guardar pago'}</button>
-            </div>
+          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">Registrar pago</h2>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+            Apunta un pago entre dos personas, entero o solo una parte. No tiene por qué ser el que sugiere la app.
+          </p>
+          <div className="flex gap-3 mt-4">
+            <label className="flex-1 min-w-0">
+              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">Paga</span>
+              <select
+                value={settleTarget.from}
+                onChange={e => {
+                  const from = e.target.value;
+                  // Si choca con quien recibe, se intercambian en vez de dejar un pago a uno mismo.
+                  setSettleTarget(t => t && ({ from, to: from === t.to ? t.from : t.to }));
+                }}
+                className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
+              >
+                {participants.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+              </select>
+            </label>
+            <label className="flex-1 min-w-0">
+              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">Recibe</span>
+              <select
+                value={settleTarget.to}
+                onChange={e => {
+                  const to = e.target.value;
+                  setSettleTarget(t => t && ({ to, from: to === t.from ? t.to : t.from }));
+                }}
+                className="w-full mt-1 px-3 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
+              >
+                {participants.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+              </select>
+            </label>
           </div>
-        </div>
+          <div className="text-center py-3">
+            <input
+              id="settle-amount"
+              value={settleAmount}
+              onChange={e => setSettleAmount(e.target.value)}
+              inputMode="decimal"
+              placeholder="0,00"
+              autoFocus
+              className="w-full text-center text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 outline-none bg-transparent"
+            />
+            <label htmlFor="settle-amount" className="block text-xs text-zinc-500 dark:text-zinc-400 font-semibold mt-1">
+              Importe ({cur}){settleSuggested != null && ` · sugerido ${formatMoney(settleSuggested, cur)}`}
+            </label>
+          </div>
+          {settleSuggested != null ? (
+            <button
+              onClick={() => setSettleAmount(settleSuggested.toFixed(2))}
+              className="w-full text-xs font-bold text-blue-600 dark:text-blue-400 py-3 -mt-2 mb-1"
+            >Saldar todo ({formatMoney(settleSuggested, cur)})</button>
+          ) : (
+            <p className="text-xs text-center text-zinc-500 dark:text-zinc-400 mb-4">
+              Este pago no está entre los sugeridos; al guardarlo se recalcula quién debe a quién.
+            </p>
+          )}
+          {settleError && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mb-3 text-center">{settleError}</p>}
+          <div className="flex gap-3">
+            <button onClick={() => setSettleTarget(null)} disabled={settling} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
+            <button onClick={doSettle} disabled={settling || num(settleAmount) <= 0} className="flex-1 rounded-full py-3 font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">{settling ? 'Guardando…' : 'Guardar pago'}</button>
+          </div>
+        </Sheet>
       )}
 
       {confirmLeave && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => !leaving && setConfirmLeave(false)}>
-          <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">¿Salir de «{project.name}»?</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">Dejarás de ver este proyecto. Solo puedes salir si no tienes gastos ni saldo pendiente en él.</p>
-            {leaveError && <p className="text-sm text-red-500 dark:text-red-400 mt-3">{leaveError}</p>}
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setConfirmLeave(false)} disabled={leaving} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
-              <button onClick={doLeave} disabled={leaving} className="flex-1 rounded-full py-3 font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">{leaving ? 'Saliendo…' : 'Salir'}</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={<>¿Salir de «{project.name}»?</>}
+          body="Dejarás de ver este proyecto. Solo puedes salir si no tienes gastos ni saldo pendiente en él."
+          confirmLabel="Salir"
+          busyLabel="Saliendo…"
+          busy={leaving}
+          error={leaveError}
+          onConfirm={doLeave}
+          onCancel={() => setConfirmLeave(false)}
+        />
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => !deleting && setConfirmDelete(false)}>
-          <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">¿Eliminar «{project.name}»?</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">Se borrarán todos sus gastos y participantes. Esta acción no se puede deshacer.</p>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setConfirmDelete(false)} disabled={deleting} className="flex-1 rounded-full py-3 font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 disabled:opacity-50">Cancelar</button>
-              <button onClick={doDelete} disabled={deleting} className="flex-1 rounded-full py-3 font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">{deleting ? 'Eliminando…' : 'Eliminar'}</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={<>¿Eliminar «{project.name}»?</>}
+          body="Se borrarán todos sus gastos y participantes. Esta acción no se puede deshacer."
+          confirmLabel="Eliminar"
+          busyLabel="Eliminando…"
+          busy={deleting}
+          error={deleteError}
+          onConfirm={doDelete}
+          onCancel={() => setConfirmDelete(false)}
+        />
       )}
     </div>
     </div>

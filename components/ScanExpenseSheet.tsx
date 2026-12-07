@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { X, Camera, Loader2, Image as ImageIcon } from 'lucide-react';
+import { Camera, Loader2, Image as ImageIcon } from 'lucide-react';
+import { Sheet, SheetClose } from './Sheet';
 import { Participant, Expense } from '../types';
 import { processImageFile } from '../services/imageProcessor';
 import { ocrReceipt } from '../services/ocr';
@@ -79,11 +80,12 @@ export const ScanExpenseSheet: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl animate-fade-in max-h-[92dvh] flex flex-col" onClick={e => e.stopPropagation()}>
+    // Una vez leído el ticket (o al editarlo) hay trabajo de asignación en juego:
+    // tocar el fondo o Escape ya no cierran la hoja; solo la X.
+    <Sheet onClose={onClose} dismissible={phase === 'capture' && !saving} className="max-h-[92dvh] flex flex-col">
         <div className="flex items-center justify-between p-5 pb-2">
           <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">{editing ? 'Editar ticket' : 'Escanear ticket'}</h2>
-          <button onClick={onClose} className="text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-white"><X size={20} /></button>
+          <SheetClose onClick={onClose} />
         </div>
 
         {/* Cámara (capture) y galería (sin capture) — en móvil son flujos distintos */}
@@ -93,19 +95,19 @@ export const ScanExpenseSheet: React.FC<Props> = ({
         {phase === 'capture' ? (
           <div className="px-5 pb-6 pt-2 text-center">
             <div className="rounded-2xl border-2 border-dashed border-zinc-200 dark:border-zinc-700 py-10 px-4">
-              <Camera className="mx-auto text-zinc-400 dark:text-zinc-500" size={36} />
+              <Camera className="mx-auto text-zinc-400 dark:text-zinc-500" size={36} aria-hidden="true" />
               <p className="font-bold text-zinc-900 dark:text-zinc-50 mt-3">Foto del ticket</p>
               <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Sacamos los productos y repartís quién tomó qué.</p>
               <div className="flex flex-col sm:flex-row gap-2 justify-center mt-5">
-                <button onClick={() => cameraRef.current?.click()} className="inline-flex items-center justify-center gap-2 bg-blue-600 text-white rounded-full px-5 py-3 font-bold hover:bg-blue-700 active:scale-95 transition-all"><Camera size={18} /> Hacer foto</button>
-                <button onClick={() => galleryRef.current?.click()} className="inline-flex items-center justify-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 rounded-full px-5 py-3 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-700 active:scale-95 transition-all"><ImageIcon size={18} /> Elegir de galería</button>
+                <button onClick={() => cameraRef.current?.click()} className="inline-flex items-center justify-center gap-2 bg-blue-600 text-white rounded-full px-5 py-3 font-bold hover:bg-blue-700 active:scale-95 transition-all"><Camera size={18} aria-hidden="true" /> Hacer foto</button>
+                <button onClick={() => galleryRef.current?.click()} className="inline-flex items-center justify-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 rounded-full px-5 py-3 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-700 active:scale-95 transition-all"><ImageIcon size={18} aria-hidden="true" /> Elegir de galería</button>
               </div>
             </div>
-            {error && <p className="text-sm text-red-500 dark:text-red-400 mt-3">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-3">{error}</p>}
           </div>
         ) : phase === 'loading' ? (
-          <div className="px-5 py-16 flex flex-col items-center text-center">
-            <Loader2 className="animate-spin text-blue-600" size={34} />
+          <div role="status" className="px-5 py-16 flex flex-col items-center text-center">
+            <Loader2 className="animate-spin text-blue-600" size={34} aria-hidden="true" />
             <p className="font-semibold text-zinc-900 dark:text-zinc-50 mt-4">Leyendo el ticket…</p>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Un momento, extrayendo los productos.</p>
           </div>
@@ -116,15 +118,17 @@ export const ScanExpenseSheet: React.FC<Props> = ({
                 value={description}
                 onChange={e => setDescription(e.target.value)}
                 placeholder="Nombre del gasto"
+                aria-label="Nombre del gasto"
+                autoComplete="off"
                 className="w-full px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-transparent outline-none focus:ring-2 focus:ring-blue-500 font-medium text-zinc-900 dark:text-zinc-50"
               />
 
-              <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Pagado por</div>
-              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              <div id="scan-paid-by" className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Pagado por</div>
+              <div role="group" aria-labelledby="scan-paid-by" className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                 {participants.map(p => (
-                  <button key={p.id} onClick={() => setPaidBy(p.id)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-sm font-semibold transition-all ${paidBy === p.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'}`}>
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
+                  <button key={p.id} onClick={() => setPaidBy(p.id)} aria-pressed={paidBy === p.id}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-full border whitespace-nowrap text-sm font-semibold transition-all ${paidBy === p.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'}`}>
+                    <span aria-hidden="true" className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
                     {p.display_name}
                   </button>
                 ))}
@@ -133,13 +137,13 @@ export const ScanExpenseSheet: React.FC<Props> = ({
               <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Asignad los productos</div>
               <ItemAssigner people={people} lines={lines} setLines={setLines} currency={currency} />
 
-              {error && <p className="text-sm text-red-500 dark:text-red-400 mt-2">{error}</p>}
+              {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-2">{error}</p>}
             </div>
 
             <div className="p-5 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-3">
-              <div className="flex-1 text-sm">
+              <div className="flex-1 text-sm" aria-live="polite">
                 {unassigned > 0
-                  ? <span className="text-red-500 dark:text-red-400 font-semibold">{unassigned} sin asignar</span>
+                  ? <span className="text-red-600 dark:text-red-400 font-semibold">{unassigned} sin asignar</span>
                   : <span className="text-zinc-500 dark:text-zinc-400">Total <b className="text-zinc-900 dark:text-zinc-50">{formatMoney(total, currency)}</b></span>}
               </div>
               <button onClick={save} disabled={!done || !paidBy || saving} className="bg-blue-600 text-white rounded-full px-6 py-3 font-bold hover:bg-blue-700 transition-all disabled:opacity-50 active:scale-[0.98]">
@@ -148,7 +152,6 @@ export const ScanExpenseSheet: React.FC<Props> = ({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 };

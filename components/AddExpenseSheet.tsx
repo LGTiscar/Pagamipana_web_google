@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { X, Minus, Plus } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
+import { Sheet, SheetClose } from './Sheet';
 import { Participant, SplitType, SPLIT_TYPES, Expense } from '../types';
 import { addExpense, updateExpense } from '../services/expenses';
 import { formatMoney } from '../services/format';
@@ -44,6 +45,10 @@ export const AddExpenseSheet: React.FC<Props> = ({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Con cambios sin guardar, tocar el fondo o Escape ya no cierran la hoja (solo la X).
+  const snapshot = JSON.stringify({ amount, description, paidBy, splitType, selected, values });
+  const initialSnapshot = useRef(snapshot);
+  const dirty = snapshot !== initialSnapshot.current;
 
   const total = num(amount);
   const sel = participants.filter(p => selected[p.id]);
@@ -113,11 +118,10 @@ export const AddExpenseSheet: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full sm:max-w-sm bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl animate-fade-in max-h-[92dvh] flex flex-col" onClick={e => e.stopPropagation()}>
+    <Sheet onClose={onClose} dismissible={!dirty && !saving} className="max-h-[92dvh] flex flex-col">
         <div className="flex items-center justify-between p-5 pb-2">
           <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">{editing ? 'Editar gasto' : 'Nuevo gasto'}</h2>
-          <button onClick={onClose} className="text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-white"><X size={20} /></button>
+          <SheetClose onClick={onClose} />
         </div>
 
         <div className="px-5 pb-4 overflow-y-auto no-scrollbar">
@@ -125,45 +129,51 @@ export const AddExpenseSheet: React.FC<Props> = ({
             value={description}
             onChange={e => setDescription(e.target.value)}
             placeholder="¿En qué fue? (p.ej. Cena, Taxi…)"
+            aria-label="Descripción del gasto"
+            autoComplete="off"
             className="w-full mt-2 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-transparent outline-none focus:ring-2 focus:ring-blue-500 font-medium text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
             autoFocus
           />
 
           <div className="text-center py-2 mt-2">
             <input
+              id="expense-amount"
               value={amount}
               onChange={e => setAmount(e.target.value)}
               inputMode="decimal"
+              autoComplete="off"
               placeholder="0,00"
               className="w-full text-center text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 outline-none placeholder:text-zinc-300 dark:placeholder:text-zinc-600 bg-transparent"
             />
-            <div className="text-xs text-zinc-400 dark:text-zinc-500 font-semibold mt-1">Importe ({currency})</div>
+            <label htmlFor="expense-amount" className="block text-xs text-zinc-500 dark:text-zinc-400 font-semibold mt-1">Importe ({currency})</label>
           </div>
 
-          <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Pagado por</div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div id="paid-by-label" className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Pagado por</div>
+          <div role="group" aria-labelledby="paid-by-label" className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
             {participants.map(p => (
               <button
                 key={p.id}
                 onClick={() => setPaidBy(p.id)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-sm font-semibold transition-all ${
+                aria-pressed={paidBy === p.id}
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-full border whitespace-nowrap text-sm font-semibold transition-all ${
                   paidBy === p.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                 }`}
               >
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
+                <span aria-hidden="true" className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
                 {p.display_name}
               </button>
             ))}
           </div>
 
-          <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Cómo se reparte</div>
-          <div className="flex bg-zinc-100 dark:bg-zinc-800 rounded-2xl p-1 gap-1">
+          <div id="split-label" className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mt-5 mb-2">Cómo se reparte</div>
+          <div role="group" aria-labelledby="split-label" className="flex bg-zinc-100 dark:bg-zinc-800 rounded-2xl p-1 gap-1">
             {SPLIT_TYPES.map(s => (
               <button
                 key={s.value}
                 onClick={() => setSplitType(s.value)}
-                className={`flex-1 py-2 rounded-xl text-sm font-bold transition-all ${
-                  splitType === s.value ? 'bg-white dark:bg-zinc-700 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-zinc-500 dark:text-zinc-400'
+                aria-pressed={splitType === s.value}
+                className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors ${
+                  splitType === s.value ? 'bg-white dark:bg-zinc-700 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 {s.label}
@@ -178,18 +188,22 @@ export const AddExpenseSheet: React.FC<Props> = ({
                 <div key={p.id} className="flex items-center gap-3 px-4 py-2.5">
                   <button
                     onClick={() => setSelected(prev => ({ ...prev, [p.id]: !prev[p.id] }))}
-                    className={`w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                      on ? 'bg-blue-600 border-blue-600 text-white' : 'border-zinc-300 dark:border-zinc-600 text-transparent'
+                    role="checkbox"
+                    aria-checked={on}
+                    aria-label={`${p.display_name} participa`}
+                    // Se ve de 20 px; el área táctil llega a 44×44.
+                    className={`relative after:absolute after:-inset-3 after:content-[''] w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                      on ? 'bg-blue-600 border-blue-600 text-white' : 'border-zinc-400 dark:border-zinc-500 text-transparent'
                     }`}
-                  >✓</button>
-                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
+                  ><span aria-hidden="true">✓</span></button>
+                  <span aria-hidden="true" className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${p.color ?? 'bg-zinc-200 text-zinc-700'}`}>{initials(p.display_name)}</span>
                   <span className="flex-1 font-semibold text-zinc-900 dark:text-zinc-50 text-sm">{p.display_name}</span>
                   {on && needsInput && (
                     splitType === 'shares' ? (
-                      <div className="flex items-center gap-1">
-                        <button onClick={() => setParts(p.id, partsOf(p.id) - 1)} disabled={partsOf(p.id) <= 0} className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 disabled:opacity-30 active:scale-95"><Minus size={13} /></button>
-                        <span className="w-8 text-center text-sm font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">{partsOf(p.id)}</span>
-                        <button onClick={() => setParts(p.id, partsOf(p.id) + 1)} className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 active:scale-95"><Plus size={13} /></button>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setParts(p.id, partsOf(p.id) - 1)} disabled={partsOf(p.id) <= 0} aria-label={`Una parte menos para ${p.display_name}`} className="relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 disabled:opacity-30 active:scale-95"><Minus size={13} aria-hidden="true" /></button>
+                        <span aria-live="polite" className="w-6 text-center text-sm font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">{partsOf(p.id)}</span>
+                        <button onClick={() => setParts(p.id, partsOf(p.id) + 1)} aria-label={`Una parte más para ${p.display_name}`} className="relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 active:scale-95"><Plus size={13} aria-hidden="true" /></button>
                       </div>
                     ) : (
                       <div className="flex items-center gap-1">
@@ -197,10 +211,12 @@ export const AddExpenseSheet: React.FC<Props> = ({
                           value={values[p.id] ?? ''}
                           onChange={e => setValues(prev => ({ ...prev, [p.id]: e.target.value }))}
                           inputMode="decimal"
+                          aria-label={`${splitType === 'percent' ? 'Porcentaje' : 'Importe'} de ${p.display_name}`}
+                          autoComplete="off"
                           placeholder="0"
                           className="w-14 text-right px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
                         />
-                        <span className="text-xs text-zinc-400 dark:text-zinc-500 w-3">{inputSuffix}</span>
+                        <span aria-hidden="true" className="text-xs text-zinc-500 dark:text-zinc-400 w-3">{inputSuffix}</span>
                       </div>
                     )
                   )}
@@ -211,11 +227,11 @@ export const AddExpenseSheet: React.FC<Props> = ({
           </div>
 
           {splitType === 'exact' && total > 0 && Math.abs(remaining) >= 0.01 && (
-            <p className={`text-sm mt-2 font-semibold ${remaining > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}`}>
+            <p aria-live="polite" className={`text-sm mt-2 font-semibold ${remaining > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
               {remaining > 0 ? `Faltan ${formatMoney(remaining, currency)}` : `Te pasas ${formatMoney(-remaining, currency)}`}
             </p>
           )}
-          {error && <p className="text-sm text-red-500 dark:text-red-400 mt-2">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-2">{error}</p>}
         </div>
 
         <div className="p-5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
@@ -227,7 +243,6 @@ export const AddExpenseSheet: React.FC<Props> = ({
             {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Guardar gasto'}
           </button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 };
